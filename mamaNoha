@@ -1,0 +1,149 @@
+<!doctype html><html lang="sk"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pravé predkolenie • 3D</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#ebf3f6;font:14px/1.5 system-ui;background:#0b141f}main{display:grid;grid-template-columns:1fr 330px;height:100dvh}section{position:relative;min-width:0;overflow:hidden;background:radial-gradient(ellipse,#243948,#101e2b 62%,#09121e)}canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}aside{background:#121f2b;border-left:1px solid #304150;padding:24px;overflow:auto}h1{font-size:23px;margin:0 0 18px;font-weight:600;letter-spacing:-.7px}h3,small{font-size:11px;text-transform:uppercase;letter-spacing:1.55px;color:#99b2c3;font-weight:600}h3{margin:22px 0 9px}button,select{font:inherit;background:#203342;color:#dbe9ef;border:1px solid #344d5c;border-radius:8px;cursor:pointer;padding:9px 10px}button:hover,select:hover{border-color:#76dfd1}button.on{color:#082428;background:#7ce6d3;border-color:transparent;font-weight:600}.row{display:flex;gap:5px}.row>*{flex:1;white-space:nowrap}select{width:100%}label{display:flex;align-items:center;gap:9px;padding:5px 0;cursor:pointer}input{accent-color:#74dece;margin:0}input[type=range]{width:100%}input[type=checkbox]{width:16px;height:16px}i{width:9px;height:9px;border-radius:100%;margin-left:auto}p{color:#b4c6d1;font-size:13px;margin:8px 0}article{padding:13px 15px;border:1px solid #354654;border-radius:10px;margin-top:18px;background:#172936}article p{margin-bottom:0}footer{margin-top:15px;font-size:12px;color:#a6bbc9}header,.toolbar,.hint{position:absolute;left:22px;top:20px;pointer-events:none}header strong{display:block;font-size:17px}small{color:#7ce6d3}.toolbar{left:auto;right:18px;display:grid;gap:6px;pointer-events:auto}.toolbar button{font-size:19px;width:42px;height:42px;padding:0}.hint{top:auto;bottom:15px;font-size:12px;color:#bbced9;background:#101d29cd;padding:6px 10px;border-radius:6px}#err{position:absolute;top:40%;padding:20px} [hidden]{display:none!important}
+@media(max-width:750px){main{display:block;height:auto}section{height:56dvh;position:sticky;top:0;z-index:2}aside{padding:16px}header{left:10px;top:8px}header strong{font-size:13px}.toolbar{right:7px;top:8px}.hint{bottom:2px;left:5px;font-size:10px}h1{display:none}}
+</style><main><section><canvas id="view"></canvas><header><small>R &nbsp; / &nbsp; Pravá noha</small><strong id="stage"></strong></header>
+<div class="toolbar"><button id="plus" title="Priblížiť">+</button><button id="minus" title="Oddialiť">−</button><button id="reset" title="Celé predkolenie">↺</button><button id="full" title="Celá obrazovka">⛶</button></div><div class="hint">Ťahanie otáča · Koliesko približuje · Pravé tlačidlo alebo dva prsty posúvajú</div><div id="err" hidden>Pre 3D zobrazenie povoľte WebGL v prehliadači Chrome alebo Edge.</div></section>
+<aside><h1>Pravé predkolenie</h1><div class="row"><button id="pre">Pred operáciou</button><button id="post">Po operácii</button></div>
+<h3>Zamerať na</h3><select id="focusArea"><option>Celé predkolenie</option><option>Obe zlomeniny</option><option>Píšťala • línia lomu</option><option>Ihlica • úlomok</option><option>Pod kolenom</option><option>Nad členkom</option></select>
+<h3>Pohľad</h3><div class="row"><button id="front">Spredu</button><button id="side">Zboku</button><button id="back">Zozadu</button></div>
+<h3>Vrstvy modelu</h3>
+<label><input id="tib" type="checkbox" checked>Píšťala · tibia<i style="background:#eedec4"></i></label>
+<label><input id="fib" type="checkbox" checked>Ihlica · fibula<i style="background:#d6dbd6"></i></label>
+<label><input id="mark" type="checkbox" checked>Zvýrazniť línie lomu<i style="background:#ff8964"></i></label>
+<div id="hardware"><label><input id="nail" type="checkbox" checked>Vnútrodreňový klinec<i style="background:#60c5fb"></i></label><label><input id="bolts" type="checkbox" checked>Skrutky (4)<i style="background:#f3be64"></i></label></div>
+<label>Priehľadnosť kostí <span id="pct" style="margin-left:auto"></span></label><input type="range" min="0" max="100" value="0" id="fade" aria-label="Priehľadnosť kostí">
+<article><b id="heading"></b><p id="desc"></p></article>
+<footer>Orientačný model podľa dodaných RTG. Hĺbka, natočenie úlomkov, lomové plochy aj rozmery a závity implantátu sú odhadnuté. Farby slúžia na rozlíšenie častí. Bez mierky, nevhodné na meranie, diagnostiku či hodnotenie hojenia.</footer></aside></main>
+<script>
+const $=id=>document.getElementById(id),cv=$('view'),g=cv.getContext('webgl',{alpha:true,antialias:true});
+if(!g){$('err').hidden=false;throw Error('WebGL')}
+const prog=g.createProgram()
+function shader(type,src){let s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));g.attachShader(prog,s)}
+shader(g.VERTEX_SHADER,`attribute vec3 p,n;attribute float edge;uniform mat3 R; uniform vec3 target; uniform vec2 scale,offset;varying vec3 N,P;varying float E;
+void main(){vec3 v=R*(p-target);gl_Position=vec4((v.xy+offset)*scale,-v.z/650.,1.);N=R*n;P=p;E=edge;}`)
+shader(g.FRAGMENT_SHADER,`precision highp float;varying vec3 N,P;varying float E;uniform vec3 color;uniform float alpha,metal,highlight;
+void main(){vec3 n=normalize(N);if(n.z<0.)n=-n;
+float grain=fract(sin(dot(floor(P*6.),vec3(12.33,71.2,45.1)))*4123.);
+float a=max(0.,dot(n,normalize(vec3(-.6,-.65,.72))));
+float b=max(0.,dot(n,normalize(vec3(.83,.23,.35))));
+float rim=pow(1.-n.z,3.);
+vec3 c=mix(color,vec3(1.,.345,.17),highlight*smoothstep(.04,.88,E));
+vec3 lit=c*(.35+.63*a+.26*b+.09*n.z+(grain-.5)*.064*(1.-metal))+vec3(.16,.23,.28)*rim;
+lit+=vec3(.83,.93,1.)*(.12+metal*.68)*pow(max(0.,dot(n,normalize(vec3(-.36,-.22,1.)))),mix(14.,42.,metal));
+lit+=vec3(.45,.63,.74)*metal*pow(b,16.);
+gl_FragColor=vec4(lit,alpha+(1.-alpha)*min(1.,alpha*6.)*(.59*rim+.58*E*highlight));}`)
+g.linkProgram(prog);if(!g.getProgramParameter(prog,g.LINK_STATUS))throw Error(g.getProgramInfoLog(prog));g.useProgram(prog);g.enable(g.DEPTH_TEST);g.depthFunc(g.LEQUAL)
+const u=k=>g.getUniformLocation(prog,k),tau=Math.PI*2,{sin,cos,exp,abs,max,min,hypot}=Math,
+add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,f)=>a.map(v=>v*f),unit=a=>mul(a,1/(hypot(...a)||1)),cross=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a],G=x=>exp(-x*x)
+let meshes=[],after=false
+function surface(id,C,m,k,fn){
+let v=[],idx=[]
+for(let j=0;j<=k;j++)for(let i=0;i<m;i++)v.push(fn(i*tau/m,j/k))
+for(let j=0;j<=k;j++)for(let i=0;i<m;i++){
+let a=j*m+i,b=j*m+(i+1)%m,d=j*m+(i+m-1)%m
+let normal=unit(cross(sub(v[b].slice(0,3),v[d]),sub(v[min(j+1,k)*m+i].slice(0,3),v[max(0,j-1)*m+i])))
+v[a]=[...v[a].slice(0,3),...normal,v[a][3]||0]
+if(j<k&&!(v[a][6]===-1&&v[a+m][3]===-1&&v[b+m][3]===-1))idx.push(a,b,a+m,b,b+m,a+m)}
+let buf=g.createBuffer(),ix=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,buf);g.bufferData(g.ARRAY_BUFFER,new Float32Array(v.flat()),g.STATIC_DRAW);g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,ix);g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint16Array(idx),g.STATIC_DRAW);meshes.push({id,C,buf,ix,count:idx.length})}
+function curve(rows,y){let i=0;while(i<rows.length-2&&rows[i+1][0]<y)i++
+let a=rows[i],b=rows[i+1],p=rows[max(0,i-1)],q=rows[min(rows.length-1,i+2)],h=b[0]-a[0],t=min(1,max(0,(y-a[0])/h))
+return a.map((v,j)=>v+(b[j]-v)*t*t*(3-2*t)+h*t*(1-t)*((1-t)*(b[j]-p[j])/(b[0]-p[0])-t*(q[j]-v)/(q[0]-a[0])))}
+
+const T=[[0,1,-4,33,20],[2,1,-4,36,23],[9,1,-4,36,24],[19,0,-3,32,23],[33,-1,-1,24,21],[48,-1,1,18,18],[70,-1,0,14.4,16],[105,0,0,12.4,15],[150,1,0,11.3,14],[195,0,0,11.2,13],[230,-.6,0,11.6,12.2],[278,-1,0,12.6,12],[310,0,-1,14.7,13.4],[332,1,-1,18,16.9],[346,1,0,21,19],[356,1,0,21,18],[360,1,0,19,16]],
+F=[[19,-34,-13,4,4],[22,-35,-13,8,7],[30,-36,-13,10,9],[39,-36,-14,8,7],[54,-35,-15,5,5],[90,-34,-16,4.6,5.6],[145,-33,-17,4.5,5.3],[212,-30,-16,4.4,5.5],[270,-27,-12,4,5],[319,-24,-8,4.6,5.5],[344,-24,-6,6,7],[358,-26,-5,7,9],[367,-27,-4,6,7],[373,-27,-3,2,2]]
+function bone(f){
+let id=f?'fib':'tib',C=f?[.80,.85,.83]:[.96,.882,.756],start=f?19:0,end=f?373:360
+function boundary(a,which,r=1){
+let x=cos(a)*r,z=sin(a)*r,rough=r*(sin(7*a+.5)+.57*sin(13*a)+.35*sin(25*a)+.18*sin(38*a))
+let y=f?218-5*x+3*z+rough*.76:237-26*x+17*z+rough*1.65
+let wedge=f?max(0,(-x-.29)/.71):max(0,(.59*x+.81*z-.49)/.51)
+return y+wedge*(which?(f?4:76):(f?-29:-9))}
+function point(a,y,part,r=1){
+let [,x,z,w,d]=curve(f?F:T,y),s=sin(a),c=cos(a),mid=G((y-165)/135),fac=1-(f?.072:.109)*sin(3*a+.26)*mid+.015*sin(5*a+.03*y)+.007*cos(9*a-.05*y)
+if(!f){fac+=.11*G((y-43)/15)*G((c+.12)/.35)*max(0,s)
+fac+=.09*G((y-8)/18)*abs(c*s)*2
+if(y<10)y-=G(y/6)*(5*G((abs(c*r)-.21)/.15)*G((s*r+.15)/.55)+1.2*c)
+if(y>332)y+=G((360-y)/14)*(13*G((c*r-.88)/.22)*G(s*r/.68)+2.6*(s*r)**2)}
+else if(y<29)y-=G((y-19)/5)*3*max(0,-c*r)
+x+=w*c*r*fac;z+=d*s*r*fac
+if(!after){
+let shift=part===0?0:part===1?(f?-7:-6):f?-7:-6
+if(part===2||part===1&&!f){shift-=.13*(y-229);z-=f?3:4}
+if(part===1){z+=f?1:2; x+=f?-2:.4}
+x+=shift+.049*y;z+=.025*y
+}else if(f&&part===2)x+=1.3
+return [x,y,z]}
+for(let part=0;part<3;part++){
+let gap=after?.38:.77
+function ends(a,r){let l=boundary(a,0,r),h=boundary(a,1,r)
+return part===0?[start,l-gap]:part===2?[h+gap,end]:[l+min(gap,(h-l)/2),h-min(gap,(h-l)/2)]}
+surface(id,C,128,part===1?52:155,(a,t)=>{
+let [l,h]=ends(a,1),v=part===0?1-(1-t)**1.55:part===2?t**1.55:t,y=l+(h-l)*v
+return [...point(a,y,part),max(part?G((y-l)/1.05):0,part<2?G((h-y)/1.05):0)]})
+for(let side=0;side<2;side++){
+let cut=!(part===0&&!side||part===2&&side)
+surface(id,cut?mul(C,.72):C,128,30,(a,t)=>{
+let r=1-.9999*t,y=ends(a,r)[side]
+if(part===1&&boundary(a,1,r)-boundary(a,0,r)<.001)return [...point(a,y,part,r),-1];if(cut)y+=.26*sin(15*a+29*r)*sin(13*r)*r*(1-r)*4
+return [...point(a,y,part,r),cut?.69:0]})}
+}}
+const rod=[[13,-3,14,5.65],[15,-3,13.5,5.8],[54,-1,5,5.8],[74,0,1.3,5.8],[87,0,.2,5.6],[103,0,0,5.25],[195,0,0,5.1],[291,-1,0,5.1],[342,0,0,5.1],[348,0,0,4.95],[350,0,0,3.8]]
+function metal(){
+let blue=[.31,.74,1],gold=[1,.72,.32]
+surface('nail',blue,80,480,(a,t)=>{let y=13+337*t,[,x,z,r]=curve(rod,y);if(y<56&&y>25)r+=.13*sin(5*y);return [x+r*cos(a),y,z+r*sin(a)]})
+for(let y of [13,350])surface('nail',blue,72,5,(a,t)=>{let [,x,z,r]=curve(rod,y);return [x+r*t*cos(a),y,z+r*t*sin(a)]})
+function screw(y,dir,L,H){
+let [,x,z]=curve(rod,y),v=unit(dir),p=unit(cross([0,1,0],v)),q=cross(v,p)
+function lathe(C,k,func){surface('bolts',C,48,k,(a,t)=>{let [d,r]=func(a,t);return add(add([x,y,z],mul(v,d)),add(mul(p,r*cos(a)),mul(q,r*sin(a))))})}
+lathe(gold,260,(a,t)=>{let d=-L+(L+H)*t;return [d,min(1,t*13)* (1.63+.52*max(0,1-abs(((d+60)/1.37+a/tau)%1-.5)*3.1))]})
+lathe(gold,25,(a,t)=>curve([[0, H-1,1.7],[.25,H,3.4],[.44,H+.5,3.95],[.81,H+2.2,3.95],[1,H+2.7,3.45]],t).slice(1))
+let hex=a=>1.73/cos(a%(tau/6)-tau/12)
+lathe(gold,4,(a,t)=>[H+2.7,3.45*(1-t)+hex(a)*t])
+lathe([.25,.17,.1],4,(a,t)=>[H+2.7-1.6*t,hex(a)])
+lathe([.19,.13,.09],2,(a,t)=>[H+1.1,t*hex(a)])}
+screw(62,[1,.04,.5],17,15);screw(89,[1,.045,.53],14,13);screw(329,[-.54,.12,1],18,16);screw(345,[1,.13,.67],21,21)}
+function build(){for(let m of meshes){g.deleteBuffer(m.buf);g.deleteBuffer(m.ix)}meshes=[];bone(false);bone(true);if(after)metal()}
+let yaw=.19,pitch=.035,zoom=1,tx=0,ty=0,target=[-7,185,0],height=438
+function size(){return min(cv.clientHeight/height,cv.clientWidth/(height*.53))*zoom}
+function draw(){
+let w=cv.clientWidth,h=cv.clientHeight,k=size(),ratio=min(2,devicePixelRatio)
+if(cv.width!==Math.round(w*ratio)||cv.height!==Math.round(h*ratio)){cv.width=Math.round(w*ratio);cv.height=Math.round(h*ratio)}
+g.viewport(0,0,cv.width,cv.height);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT)
+let c=cos(yaw),s=sin(yaw),a=cos(pitch),b=sin(pitch)
+g.uniformMatrix3fv(u('R'),false,[c,-s*b,-s,0,a,-b,s,c*b,c*a]);g.uniform3fv(u('target'),target);g.uniform2f(u('scale'),2*k/w,-2*k/h);g.uniform2f(u('offset'),tx/k,ty/k)
+function render(metal,alpha){
+g.uniform1f(u('metal'),+metal);g.uniform1f(u('alpha'),alpha);g.uniform1f(u('highlight'),+$('mark').checked)
+for(let m of meshes){if((m.id==='bolts'||m.id==='nail')!==metal||!$(m.id).checked)continue
+g.uniform3fv(u('color'),m.C);g.bindBuffer(g.ARRAY_BUFFER,m.buf);g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,m.ix)
+for(let [n,l,o] of [['p',3,0],['n',3,12],['edge',1,24]]){let loc=g.getAttribLocation(prog,n);g.enableVertexAttribArray(loc);g.vertexAttribPointer(loc,l,g.FLOAT,false,28,o)}
+g.drawElements(g.TRIANGLES,m.count,g.UNSIGNED_SHORT,0)}}
+let alpha=1-Number($('fade').value)/100;$('pct').textContent=$('fade').value+' %'
+render(true,1)
+if(alpha===1)render(false,1)
+else if(alpha>0){g.colorMask(false,false,false,false);render(false,1);g.colorMask(true,true,true,true);g.depthFunc(g.EQUAL);g.enable(g.BLEND);g.blendFuncSeparate(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA,g.ONE,g.ONE_MINUS_SRC_ALPHA);render(false,alpha);g.disable(g.BLEND);g.depthFunc(g.LEQUAL)}
+}
+
+function focusView(){let i=$('focusArea').selectedIndex;[target,height]=[[[-9,185,0],442],[[-10,245,0],168],[[0,252,0],130],[[-29,211,-14],67],[[-4,62,0],126],[[-5,337,0],101]][i];tx=ty=0;zoom=1;draw()}
+function stage(post){after=post;$('pre').className=post?'':'on';$('post').className=post?'on':'';$('hardware').hidden=!post;$('fade').value=post?67:0
+$('stage').textContent=post?'Po operácii':'Pred operáciou'
+$('heading').textContent=post?'Fixácia vnútri píšťaly':'Zlomeniny oboch kostí'
+$('desc').textContent=post?'Modrý klinec prechádza cez miesto lomu. Dve skrutky sú pod kolenom a dve nad členkom. Na zobrazenie samotného kovu nastavte priehľadnosť na 100 %.':'Tenšia ihlica je pri pohľade spredu vľavo. Pri jej zlomenine vidno samostatný úlomok. Na píšťale vidno šikmý lom a líniu smerujúcu k členku. Vonkajšia dlaha je vynechaná.'
+build();draw()}
+function mag(f,x=0,y=0){let z=zoom;zoom=max(.38,min(23,zoom*f));tx=x+(tx-x)*zoom/z;ty=y+(ty-y)*zoom/z;draw()}
+function angle(v,p=0){yaw=v;pitch=p;draw()}
+$('pre').onclick=()=>stage(false);$('post').onclick=()=>stage(true);$('front').onclick=()=>angle(0);$('side').onclick=()=>angle(-Math.PI/2);$('back').onclick=()=>angle(Math.PI);$('plus').onclick=()=>mag(1.3);$('minus').onclick=()=>mag(1/1.3)
+$('focusArea').onchange=focusView;$('reset').onclick=()=>{$('focusArea').selectedIndex=0;yaw=.19;pitch=.035;focusView()}
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+document.querySelectorAll('input').forEach(e=>e.oninput=draw)
+cv.oncontextmenu=e=>e.preventDefault()
+cv.onwheel=e=>{e.preventDefault();mag(exp(-e.deltaY*.0014),e.offsetX-cv.clientWidth/2,e.offsetY-cv.clientHeight/2)}
+let pts=new Map()
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY])}
+cv.onlostpointercapture=cv.onpointerup=cv.onpointercancel=e=>pts.delete(e.pointerId)
+cv.onpointermove=e=>{let id=e.pointerId,old=pts.get(id);if(!old)return
+let p=[e.clientX,e.clientY],[dx,dy]=sub(p,old);pts.set(id,p)
+if(pts.size===2){let other=[...pts].find(v=>v[0]!==id)[1];tx+=dx/2;ty+=dy/2;mag(hypot(...sub(p,other))/max(1,hypot(...sub(old,other))));return}
+if(e.buttons===2||e.shiftKey||e.buttons===4){tx+=dx;ty+=dy}else{yaw+=dx*.009;pitch=max(-1.55,min(1.55,pitch+dy*.008))}draw()}
+window.onresize=draw;stage(false)
+</script></html>
